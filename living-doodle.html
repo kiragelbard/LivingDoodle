@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Living Doodle</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #0f0e17;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: 'DM Sans', system-ui, sans-serif;
+      padding: 2rem 1rem;
+    }
+
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,500;1,300&display=swap');
+
+    h1 {
+      color: #fffffe;
+      font-size: clamp(1.4rem, 4vw, 2rem);
+      font-weight: 300;
+      letter-spacing: 0.08em;
+      text-transform: lowercase;
+      margin-bottom: 0.4rem;
+      opacity: 0.9;
+    }
+
+    p.sub {
+      color: #a7a9be;
+      font-size: 0.8rem;
+      letter-spacing: 0.05em;
+      margin-bottom: 1.5rem;
+    }
+
+    #doodle-canvas {
+      display: block;
+      border-radius: 16px;
+      background: #fdf6ee;
+      cursor: crosshair;
+      width: 100%;
+      max-width: 720px;
+      touch-action: none;
+      box-shadow: 0 0 80px rgba(93,202,165,0.1), 0 0 0 1px rgba(255,255,255,0.06);
+    }
+
+    .controls {
+      display: flex;
+      gap: 10px;
+      margin-top: 1.2rem;
+      flex-wrap: wrap;
+      align-items: center;
+      max-width: 720px;
+      width: 100%;
+    }
+
+    .swatch {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 2.5px solid transparent;
+      cursor: pointer;
+      transition: border-color 0.15s, transform 0.1s;
+      flex-shrink: 0;
+    }
+    .swatch:hover { transform: scale(1.1); }
+    .swatch.active { border-color: #fffffe; }
+
+    .ctrl-label {
+      font-size: 0.72rem;
+      color: #a7a9be;
+      letter-spacing: 0.06em;
+      text-transform: lowercase;
+    }
+
+    .sep { width: 1px; height: 24px; background: rgba(255,255,255,0.12); margin: 0 4px; }
+
+    button {
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.15);
+      color: #fffffe;
+      font-size: 0.78rem;
+      font-family: inherit;
+      letter-spacing: 0.04em;
+      padding: 6px 14px;
+      border-radius: 20px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover { background: rgba(255,255,255,0.14); }
+    button.active-mode {
+      background: rgba(255,255,255,0.18);
+      border-color: rgba(255,255,255,0.4);
+    }
+
+    #btn-clear {
+      margin-left: auto;
+      color: #a7a9be;
+      border-color: rgba(255,255,255,0.08);
+    }
+    #btn-clear:hover { color: #fffffe; border-color: rgba(255,255,255,0.2); }
+  </style>
+</head>
+<body>
+
+<h1>living doodle</h1>
+<p class="sub">draw to grow — vines breathe, blobs pulse, bursts scatter</p>
+
+<canvas id="doodle-canvas" width="720" height="480"></canvas>
+
+<div class="controls">
+  <span class="ctrl-label">color</span>
+  <div class="swatch active" style="background:#5DCAA5" data-color="#5DCAA5" title="Teal"></div>
+  <div class="swatch" style="background:#F0997B" data-color="#F0997B" title="Coral"></div>
+  <div class="swatch" style="background:#AFA9EC" data-color="#AFA9EC" title="Purple"></div>
+  <div class="swatch" style="background:#FAC775" data-color="#FAC775" title="Amber"></div>
+  <div class="swatch" style="background:#ED93B1" data-color="#ED93B1" title="Pink"></div>
+  <div class="sep"></div>
+  <span class="ctrl-label">mode</span>
+  <button id="btn-vine" class="active-mode">🌿 vines</button>
+  <button id="btn-blob">🫧 blobs</button>
+  <button id="btn-burst">✨ burst</button>
+  <button id="btn-clear">clear</button>
+</div>
+
+<script>
+const canvas = document.getElementById('doodle-canvas');
+const ctx = canvas.getContext('2d');
+const W = 720, H = 480;
+canvas.width = W; canvas.height = H;
+
+let color = '#5DCAA5';
+let mode = 'vine';
+let drawing = false;
+let lastX = 0, lastY = 0;
+let entities = [];
+let t = 0;
+
+document.querySelectorAll('.swatch').forEach(s => {
+  s.addEventListener('click', () => {
+    document.querySelectorAll('.swatch').forEach(x => x.classList.remove('active'));
+    s.classList.add('active');
+    color = s.dataset.color;
+  });
+});
+
+['vine','blob','burst'].forEach(m => {
+  document.getElementById('btn-' + m).addEventListener('click', () => {
+    mode = m;
+    document.querySelectorAll('button').forEach(b => b.classList.remove('active-mode'));
+    document.getElementById('btn-' + m).classList.add('active-mode');
+  });
+});
+
+document.getElementById('btn-clear').addEventListener('click', () => { entities = []; });
+
+function hexToRgb(hex) {
+  const r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
+  return {r,g,b};
+}
+
+function spawnVine(x, y, col) {
+  const angle = Math.random() * Math.PI * 2;
+  entities.push({
+    type: 'vine', x, y, col, rgb: hexToRgb(col),
+    angle, length: 0, maxLength: 60 + Math.random() * 80,
+    growSpeed: 1.5 + Math.random(),
+    hasBranched: false, birth: t, alpha: 1, leaves: []
+  });
+}
+
+function spawnBlob(x, y, col) {
+  entities.push({
+    type: 'blob', x, y, col, rgb: hexToRgb(col),
+    r: 3, maxR: 18 + Math.random() * 20,
+    phase: Math.random() * Math.PI * 2,
+    freq: 0.04 + Math.random() * 0.03,
+    birth: t, alpha: 1,
+    points: Array.from({length: 8}, () => ({ offset: Math.random() * 6 - 3 }))
+  });
+}
+
+function spawnBurst(x, y, col) {
+  const n = 8 + Math.floor(Math.random() * 6);
+  for (let i = 0; i < n; i++) {
+    entities.push({
+      type: 'particle', x, y, col, rgb: hexToRgb(col),
+      vx: (Math.random() - 0.5) * 6,
+      vy: (Math.random() - 0.5) * 6,
+      r: 3 + Math.random() * 5,
+      life: 1, decay: 0.012 + Math.random() * 0.01,
+      trail: [], phase: Math.random() * Math.PI * 2
+    });
+  }
+}
+
+function drawVine(v) {
+  if (v.length < v.maxLength) v.length += v.growSpeed;
+  const endX = v.x + Math.cos(v.angle) * v.length;
+  const endY = v.y + Math.sin(v.angle) * v.length;
+  const wobble = Math.sin(t * 0.03 + v.birth) * 3;
+  const cx = (v.x + endX) / 2 + wobble;
+  const cy = (v.y + endY) / 2 + wobble;
+  ctx.beginPath();
+  ctx.moveTo(v.x, v.y);
+  ctx.quadraticCurveTo(cx, cy, endX, endY);
+  ctx.strokeStyle = `rgba(${v.rgb.r},${v.rgb.g},${v.rgb.b},${v.alpha})`;
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  if (v.length > 20 && Math.random() < 0.03 && v.leaves.length < 6) {
+    const progress = Math.random();
+    const lx = v.x + (endX - v.x) * progress;
+    const ly = v.y + (endY - v.y) * progress;
+    v.leaves.push({ lx, ly, angle: v.angle + (Math.random() - 0.5) * 2, size: 4 + Math.random() * 6, phase: Math.random() * Math.PI * 2 });
+  }
+
+  v.leaves.forEach(leaf => {
+    const breathe = 1 + Math.sin(t * 0.04 + leaf.phase) * 0.15;
+    ctx.beginPath();
+    ctx.ellipse(leaf.lx, leaf.ly, leaf.size * breathe, leaf.size * 0.6 * breathe, leaf.angle, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(${v.rgb.r},${v.rgb.g},${v.rgb.b},${v.alpha * 0.7})`;
+    ctx.fill();
+  });
+
+  if (!v.hasBranched && v.length > v.maxLength * 0.6 && Math.random() < 0.02) {
+    v.hasBranched = true;
+    spawnVine(endX, endY, v.col);
+    if (Math.random() < 0.5) spawnVine(endX, endY, v.col);
+  }
+}
+
+function drawBlob(b) {
+  b.r = Math.min(b.r + 0.3, b.maxR);
+  const n = b.points.length;
+  ctx.beginPath();
+  for (let i = 0; i <= n; i++) {
+    const p = b.points[i % n];
+    const breathe = Math.sin(t * b.freq + b.phase + i) * 4;
+    const r = b.r + breathe + p.offset;
+    const angle = (i / n) * Math.PI * 2;
+    const px = b.x + Math.cos(angle) * r;
+    const py = b.y + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = `rgba(${b.rgb.r},${b.rgb.g},${b.rgb.b},${b.alpha * 0.25})`;
+  ctx.fill();
+  ctx.strokeStyle = `rgba(${b.rgb.r},${b.rgb.g},${b.rgb.b},${b.alpha * 0.8})`;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  const innerR = b.r * 0.3 + Math.sin(t * b.freq * 1.5 + b.phase) * 2;
+  ctx.beginPath();
+  ctx.arc(b.x, b.y, Math.max(1, innerR), 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(${b.rgb.r},${b.rgb.g},${b.rgb.b},${b.alpha * 0.5})`;
+  ctx.fill();
+}
+
+function drawParticle(p) {
+  p.trail.push({x: p.x, y: p.y});
+  if (p.trail.length > 8) p.trail.shift();
+  p.x += p.vx; p.y += p.vy;
+  p.vx *= 0.97; p.vy *= 0.97;
+  p.life -= p.decay;
+  const wobble = Math.sin(t * 0.1 + p.phase) * 0.05;
+  p.vx += wobble; p.vy += wobble;
+  p.trail.forEach((pt, i) => {
+    const a = (i / p.trail.length) * p.life * 0.5;
+    const r = p.r * (i / p.trail.length) * 0.6;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, Math.max(0.5, r), 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(${p.rgb.r},${p.rgb.g},${p.rgb.b},${a})`;
+    ctx.fill();
+  });
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, p.r * p.life, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(${p.rgb.r},${p.rgb.g},${p.rgb.b},${p.life * 0.9})`;
+  ctx.fill();
+}
+
+function animate() {
+  ctx.clearRect(0, 0, W, H);
+  t++;
+  entities = entities.filter(e => {
+    if (e.type === 'particle') return e.life > 0;
+    return e.alpha > 0;
+  });
+  entities.forEach(e => {
+    if (e.type === 'vine') drawVine(e);
+    else if (e.type === 'blob') drawBlob(e);
+    else if (e.type === 'particle') drawParticle(e);
+  });
+  requestAnimationFrame(animate);
+}
+animate();
+
+function getXY(e) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  return [(clientX - rect.left) * scaleX, (clientY - rect.top) * scaleY];
+}
+
+canvas.addEventListener('mousedown', e => { drawing = true; [lastX, lastY] = getXY(e); });
+canvas.addEventListener('mouseup', () => drawing = false);
+canvas.addEventListener('mouseleave', () => drawing = false);
+canvas.addEventListener('mousemove', e => {
+  if (!drawing) return;
+  const [x, y] = getXY(e);
+  if (Math.hypot(x - lastX, y - lastY) > 12) {
+    if (mode === 'vine') spawnVine(x, y, color);
+    else if (mode === 'blob') spawnBlob(x, y, color);
+    else if (Math.random() < 0.4) spawnBurst(x, y, color);
+    lastX = x; lastY = y;
+  }
+});
+canvas.addEventListener('click', e => {
+  const [x, y] = getXY(e);
+  if (mode === 'vine') spawnVine(x, y, color);
+  else if (mode === 'blob') spawnBlob(x, y, color);
+  else spawnBurst(x, y, color);
+});
+canvas.addEventListener('touchstart', e => { e.preventDefault(); drawing = true; [lastX, lastY] = getXY(e); }, {passive:false});
+canvas.addEventListener('touchend', e => { e.preventDefault(); drawing = false; }, {passive:false});
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (!drawing) return;
+  const [x, y] = getXY(e);
+  if (Math.hypot(x - lastX, y - lastY) > 12) {
+    if (mode === 'vine') spawnVine(x, y, color);
+    else if (mode === 'blob') spawnBlob(x, y, color);
+    else if (Math.random() < 0.4) spawnBurst(x, y, color);
+    lastX = x; lastY = y;
+  }
+}, {passive:false});
+</script>
+</body>
+</html>
